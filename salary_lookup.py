@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """
-Salary Benchmark Lookup Tool
+Company Salary Reference Tool
 
-Looks up company salary data from a user-provided dataset.
-Supports any salary data source — union statistics, Glassdoor exports,
-manually collected benchmarks, etc.
+Searches a salary dataset supplied by the user and displays available company benchmarks.
+The dataset can contain information from union reports, Glassdoor exports, or manual research.
 
-This tool requires a data file (salary_data.json) that you create
-from your own salary data. See tools/README_SALARY_TOOL.md for
-instructions on the expected format and how to convert from Excel.
+Prepare a salary_data.json file using your own salary information before running this tool. See tools/README_SALARY_TOOL.md for the required structure and Excel conversion instructions.
 
 Usage:
     python salary_lookup.py "Company Name"
@@ -27,13 +24,13 @@ from pathlib import Path
 
 DATA_FILE = Path(__file__).parent / "salary_data.json"
 
-# Common Danish <-> anglicized spelling variants
+# Danish characters and their commonly used English-style equivalents
 SPELLING_VARIANTS = {
     "ø": "o", "æ": "ae", "å": "aa",
     "ö": "o", "ä": "ae", "ü": "u",
 }
 
-# Legal suffixes and noise to strip when matching company names
+# Remove legal designations and other terms that can interfere with name matching
 STRIP_PATTERNS = [
     r"\ba/s\b", r"\baps\b", r"\bi/s\b", r"\bp/s\b", r"\bk/s\b",
     r"\bivs\b", r"\bamba\b", r"\ba\.m\.b\.a\.?\b",
@@ -45,7 +42,7 @@ STRIP_PATTERNS = [
 
 
 def fail_data_error(message):
-    """Exit with a user-facing salary data setup error."""
+    """Show a dataset configuration error and stop execution."""
     print(f"Error: invalid salary_data.json: {message}", file=sys.stderr)
     print("", file=sys.stderr)
     print("See tools/README_SALARY_TOOL.md for the expected format.", file=sys.stderr)
@@ -137,7 +134,7 @@ def collect_validation_issues(data):
 
 
 def validate_data(data):
-    """Validate the salary data shape before lookups use it.
+    """Check the dataset structure before using it for company searches.
 
     Preserves historical behavior: exits(1) on the first hard error with the
     same user-facing message, and returns data unchanged when valid.
@@ -149,7 +146,7 @@ def validate_data(data):
 
 
 def read_raw_data():
-    """Load and JSON-parse salary_data.json; exit with a helpful message if missing/invalid."""
+    """Open the salary JSON file and handle missing files or malformed JSON."""
     if not DATA_FILE.exists():
         print("Error: salary_data.json not found.", file=sys.stderr)
         print("", file=sys.stderr)
@@ -168,12 +165,12 @@ def read_raw_data():
 
 
 def load_data():
-    """Load, parse, and validate salary_data.json for lookups."""
+    """Read the salary dataset and verify that its structure is valid."""
     return validate_data(read_raw_data())
 
 
 def normalize(s):
-    """Normalize string for robust fuzzy matching."""
+    """Prepare text so company names can be compared consistently."""
     s = unicodedata.normalize("NFC", s.casefold()).strip()
     for pat in STRIP_PATTERNS:
         s = re.sub(pat, "", s)
@@ -184,7 +181,7 @@ def normalize(s):
 
 
 def anglicize(s):
-    """Fold Nordic spellings first, then accents for ASCII-typed queries."""
+    """Convert Nordic characters and accented letters into comparable text."""
     s = s.lower()
     for danish, english in SPELLING_VARIANTS.items():
         s = s.replace(danish, english)
@@ -195,7 +192,7 @@ def anglicize(s):
 
 
 def extract_core_words(s):
-    """Extract meaningful words from a company name, ignoring noise."""
+    """Get the significant words from a company name after removing irrelevant terms."""
     s = unicodedata.normalize("NFC", s.casefold())
     for pat in STRIP_PATTERNS:
         s = re.sub(pat, "", s)
@@ -210,7 +207,7 @@ def extract_core_words(s):
 
 
 def match_score_optimized(q_norm, q_ang, q_words_set, q_words_ang_set, query, entry_name):
-    """Compute a match score between 0 and 100 using precalculated query values."""
+    """Calculate a similarity score using the query representations prepared earlier."""
     n_norm = normalize(entry_name)
 
     if not q_norm or not n_norm:
@@ -273,7 +270,7 @@ def match_score_optimized(q_norm, q_ang, q_words_set, q_words_ang_set, query, en
 
 
 def match_score(query, entry_name):
-    """Compute a match score between 0 and 100 for ranking results."""
+    """Return the similarity score used to rank possible company matches."""
     q_norm = normalize(query)
     q_ang = anglicize(q_norm)
     q_words = extract_core_words(query)
@@ -283,11 +280,11 @@ def match_score(query, entry_name):
 
 
 def search_company(data, query, city=None):
-    """Search for a company by name. Returns matching entries sorted by relevance."""
+    """Find company records matching the search term and sort them by relevance."""
     companies = data.get("companies", [])
     scored = []
 
-    # Pre-calculate query representations once to avoid redundant computations inside the loop
+    # Prepare the query forms once, rather than recalculating them for every record
     q_norm = normalize(query)
     q_ang = anglicize(q_norm)
     q_words = extract_core_words(query)
@@ -312,7 +309,7 @@ def search_company(data, query, city=None):
 
 
 def format_entry(entry, metadata):
-    """Format a single company entry for display."""
+    """Create the readable output for an individual company record."""
     # `metadata` and `entry["categories"]` may be an explicit null: --validate
     # treats a null the same as an omitted key ("...must be an object when
     # provided"), but dict.get(key, default) only substitutes the default for an
@@ -325,10 +322,10 @@ def format_entry(entry, metadata):
         lines.append(f"  Location: {entry['city']}")
     lines.append(f"{'='*60}")
 
-    # Get category data (everything except company/city fields).
+    # Read the category information, excluding the company and city fields.
     categories = entry.get("categories") or {}
     if not categories:
-        # Fallback: treat any numeric fields as categories
+        # If categories are absent, use dictionary-valued fields as category data
         skip_keys = {"company", "city", "categories"}
         for key, value in entry.items():
             if key not in skip_keys and isinstance(value, dict):
@@ -378,7 +375,7 @@ def format_entry(entry, metadata):
         else:
             lines.append(f"  {index_label} {baseline} = baseline")
     else:
-        # Simple format: just show all non-standard fields
+        # Without category data, display the remaining company fields directly
         skip_keys = {"company", "city", "categories"}
         for key, value in entry.items():
             if key not in skip_keys:
@@ -389,7 +386,7 @@ def format_entry(entry, metadata):
 
 
 def print_validation_report(errors, warnings):
-    """Print an actionable validation report. Returns the process exit code."""
+    """Display validation findings and return the corresponding exit status."""
     if not errors and not warnings:
         print("OK - no issues found.")
         return 0
